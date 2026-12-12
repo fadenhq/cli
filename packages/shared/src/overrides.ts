@@ -8,6 +8,10 @@ import type { MediaRef } from "./types.js";
  * what publish-time merging and `GET /v1/posts/:id` operate on.
  */
 
+export const INSTAGRAM_PLACEMENTS = ["feed", "story", "reel"] as const;
+export const YOUTUBE_VISIBILITIES = ["public", "private", "unlisted"] as const;
+export const GBP_CTA_TYPES = ["BOOK", "ORDER", "SHOP", "LEARN_MORE", "SIGN_UP", "CALL"] as const;
+
 /**
  * Platform-specific publish options beyond content/media, passed through to the connector.
  * One flat bag keeps `PublishRequest` simple; each field only means something to its platform
@@ -15,15 +19,13 @@ import type { MediaRef } from "./types.js";
  */
 export interface PublishOptions {
   /** instagram: feed | story | reel */
-  placement?: "feed" | "story" | "reel";
+  placement?: (typeof INSTAGRAM_PLACEMENTS)[number];
   /** instagram: cover image for reels */
   coverImageUrl?: string;
   /** youtube / tiktok / pinterest: native title distinct from the caption */
   title?: string;
-  /** youtube: custom thumbnail */
-  thumbnailUrl?: string;
   /** youtube */
-  visibility?: "public" | "private" | "unlisted";
+  visibility?: (typeof YOUTUBE_VISIBILITIES)[number];
   /** tiktok: leave the post as a platform-side draft */
   draft?: boolean;
   /** tiktok: AI-generated-content disclosure flag */
@@ -35,7 +37,7 @@ export interface PublishOptions {
   /** google_business: destination location (required — list via `GET /v1/accounts/{id}/boards`) */
   locationId?: string;
   /** google_business: call-to-action button; every type but CALL needs `linkUrl` */
-  ctaType?: "BOOK" | "ORDER" | "SHOP" | "LEARN_MORE" | "SIGN_UP" | "CALL";
+  ctaType?: (typeof GBP_CTA_TYPES)[number];
 }
 
 /** One override in stored form: media already resolved to refs, platform fields split out. */
@@ -52,7 +54,7 @@ export interface PostConfigurations {
 }
 
 /** The fully merged view a connector publishes: what {@link mergeTargetConfig} produces. */
-export interface MergedTargetConfig {
+interface MergedTargetConfig {
   content: string;
   media: MediaRef[];
   options: PublishOptions;
@@ -102,21 +104,5 @@ export function splitOverrideInput(input: Record<string, unknown>): {
     content: content as string | undefined,
     mediaUrls: mediaUrls as string[] | undefined,
     options: options as PublishOptions,
-  };
-}
-
-/**
- * The inverse of {@link splitOverrideInput}: turn a *stored* override back into the flat input
- * shape a create/update accepts. `GET /v1/posts/:id` hands back the stored form, so any client
- * that renders a post for editing and PATCHes it has to make this round trip.
- *
- * Absent fields stay absent — an override that never set a caption must not come back carrying
- * `content: ""`, which would publish a caption-less post rather than inheriting the base one.
- */
-export function storedOverrideToInput(stored: StoredOverride): Record<string, unknown> {
-  return {
-    ...(stored.content !== undefined ? { content: stored.content } : {}),
-    ...(stored.media !== undefined ? { mediaUrls: stored.media.map((m) => m.url) } : {}),
-    ...stored.options,
   };
 }

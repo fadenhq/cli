@@ -35,6 +35,8 @@ export interface PlanLimits {
   maxAccounts: number | null;
   /** Total bytes of media stored on R2 through /v1/media. */
   maxMediaBytes: number | null;
+  /** Days uploaded media stays in R2 once no active post references it; null = never auto-swept (#160). */
+  mediaRetentionDays: number | null;
   /** Platforms the plan may connect and post to; null = all. */
   platforms: Platform[] | null;
   /** Whether the plan can READ collected analytics. Snapshots are captured for every plan
@@ -50,11 +52,28 @@ export const PLANS: Record<PlanName, PlanLimits> = {
     postsPerDay: 1,
     maxAccounts: 3,
     maxMediaBytes: GiB / 2,
+    mediaRetentionDays: 30,
     platforms: ["facebook", "instagram"],
     analytics: false,
   },
-  pro: { postsPerMonth: 2_000, postsPerDay: null, maxAccounts: 50, maxMediaBytes: 20 * GiB, platforms: null, analytics: true },
-  scale: { postsPerMonth: null, postsPerDay: null, maxAccounts: null, maxMediaBytes: null, platforms: null, analytics: true },
+  pro: {
+    postsPerMonth: 2_000,
+    postsPerDay: null,
+    maxAccounts: 50,
+    maxMediaBytes: 20 * GiB,
+    mediaRetentionDays: 90,
+    platforms: null,
+    analytics: true,
+  },
+  scale: {
+    postsPerMonth: null,
+    postsPerDay: null,
+    maxAccounts: null,
+    maxMediaBytes: null,
+    mediaRetentionDays: null,
+    platforms: null,
+    analytics: true,
+  },
 };
 
 export function isPlanName(value: string): value is PlanName {
@@ -75,9 +94,4 @@ export function planAllowsAnalytics(limits: PlanLimits): boolean {
  * null if none do — used to tell a gated caller which plan unlocks a feature. */
 export function lowestPlanWhere(predicate: (limits: PlanLimits) => boolean): PlanName | null {
   return PLAN_NAMES.find((name) => predicate(PLANS[name])) ?? null;
-}
-
-/** `used` is under a possibly-absent limit (null = unlimited). */
-export function withinLimit(used: number, limit: number | null): boolean {
-  return limit === null || used < limit;
 }

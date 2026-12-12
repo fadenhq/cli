@@ -79,9 +79,10 @@ create posts with `"useQueue": true` (CLI: `--queue`). Each drops into the next 
 consumption against the plan's quotas. Check it before a bulk run, since a post over quota is
 rejected rather than queued.
 
-**Tailor per platform:** `platformConfigurations` overrides content/media per platform
-(X gets 280 chars, LinkedIn the long version). `accountConfigurations` (keyed by account id from
-`list_accounts`) overrides per account and wins over platform overrides:
+**Tailor per platform or account:** pass `accountIds` (ids or handles from `list_accounts`) to
+target specific accounts rather than every active account on a platform. `platformConfigurations`
+overrides content/media per platform (X gets 280 chars, LinkedIn the long version), and
+`accountConfigurations` (keyed by account id) wins over platform overrides:
 
 ```
 create_post {
@@ -108,29 +109,33 @@ breaks its public URL; it is refused (`media_in_use`) while a draft or scheduled
 delete what the user asked to remove.
 
 **Pinterest boards and Google Business locations:** these platforms publish into a destination
-sub-resource. List destinations with `GET /v1/accounts/{accountId}/boards`
+sub-resource. List destinations with `list_account_boards { "accountId": "…" }`
 (CLI: `npx @fadenhq/cli accounts boards <accountId>`) and pass one as
 `"platformConfigurations": { "pinterest": { "boardId": "…" } }` (CLI: `--board <id>`) or
 `"platformConfigurations": { "google_business": { "locationId": "…" } }` (CLI: `--location <id>`).
 Pre-flight rejects posts without one (`board_required` / `location_required`). Google Business
 posts may add a CTA button: `ctaType` (BOOK/ORDER/SHOP/LEARN_MORE/SIGN_UP/CALL) + `linkUrl`.
 
-**Status:** publishing is asynchronous. `create_post` returns a `postId`, and you check per-target
-results with `get_post_status`. Each target reports `status` (pending/publishing/completed/failed),
-the platform-native post id, and a stable `errorCode` on failure.
+**Inspect & list posts:** publishing is asynchronous. `create_post` returns a `postId`; check
+per-target results with `get_post_status`, or browse existing drafts/scheduled/published posts with
+`list_posts` (CLI: `npx @fadenhq/cli posts list`). Each target reports `status`
+(pending/publishing/completed/failed), the platform-native post id, and a stable `errorCode` on
+failure.
 
-**Drafts-only workspaces:** if a create without `"draft": true` fails with `403 drafts_only`, the
-workspace requires a person to approve agent posts. Create a draft instead and tell the user it's
-waiting for approval in the dashboard; don't try to approve it yourself.
+**Drafts & human approval:** draft-first is the safe default for human-in-the-loop workflows:
+create with `"draft": true` and show the user before anything publishes (drafts never auto-publish).
+Once the user signs off, promote with `approve_post { "postId": "…" }` (optional `scheduledFor`;
+CLI: `npx @fadenhq/cli posts approve <postId> [--at "…"]`). If a non-draft create fails with
+`403 drafts_only`, the workspace requires human approval — create a draft instead and tell the user
+it's waiting in the dashboard; don't try to approve it yourself.
 
-**Edit or cancel before publish:** drafts and scheduled posts only, `update_post` / `cancel_post`
-(CLI: `npx @fadenhq/cli posts edit <id> …` / `npx @fadenhq/cli posts cancel <id>`). Once a post is `publishing` it can no longer be changed.
-
-**Retry after a failure:** when a post ends `failed` or `partial`, fix the cause first (reconnect a
-revoked account with `connect_account`), then `retry_post { "postId": "…" }` re-publishes only the
-failed targets (optionally `"targets": ["<handle>"]`). Completed targets are never re-sent, so this
-never double-posts (CLI: `npx @fadenhq/cli posts retry <id>`). `cancel_post` on a finished post
-removes faden's record only; what was published stays on the platforms.
+**Edit, cancel, or retry:** edit or cancel drafts and scheduled posts with `update_post` /
+`cancel_post` (pass `reflow: true` or `--reflow` to shift later queued posts forward; CLI:
+`npx @fadenhq/cli posts edit <id> …`, `npx @fadenhq/cli posts cancel <id>`). Once `publishing`, a
+post cannot be changed; `cancel_post` on a finished post removes faden's record only (published
+posts stay on the platforms). On `failed` or `partial`, fix the cause first (e.g. reconnect via
+`connect_account`), then call `retry_post { "postId": "…" }` (optional `"targets": ["<handle>"]`;
+CLI: `npx @fadenhq/cli posts retry <id>`) — completed targets are never re-sent.
 
 ## Error handling
 
@@ -140,11 +145,6 @@ removes faden's record only; what was published stays on the platforms.
 - Target `errorCode` values are stable: `rate_limited` and `upstream_unavailable` retry
   automatically with backoff. `account_revoked` means the user must reconnect the account.
   `content_invalid` and `media_invalid` need a changed post.
-- Draft-first is the safe default for human-in-the-loop workflows: create with `"draft": true`
-  and show the user before anything publishes. Drafts never auto-publish. Once the user signs
-  off, promote the draft with `approve_post { "postId": "…" }` (optionally with `scheduledFor`).
-  CLI: `npx @fadenhq/cli posts approve <postId> [--at "…"]`. Edit first with `update_post` if the user
-  wants changes.
 
 ## Analytics
 

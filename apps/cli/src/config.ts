@@ -16,7 +16,7 @@ export function configPath(): string {
 export const DEFAULT_API_URL = "https://api.faden.io";
 
 /** Where the active credentials came from — reported by `faden whoami`. */
-export type ConfigSource = "env" | "file";
+type ConfigSource = "env" | "file";
 
 export interface ResolvedConfig extends CliConfig {
   source: ConfigSource;
@@ -27,22 +27,43 @@ export interface ResolvedConfig extends CliConfig {
  * client configs and CI), falling back to the config file written by `faden login`.
  */
 export async function loadConfig(): Promise<ResolvedConfig> {
+  const envUrl = process.env.FADEN_API_URL ? process.env.FADEN_API_URL.replace(/\/+$/, "") : undefined;
   if (process.env.FADEN_API_KEY) {
     return {
       apiKey: process.env.FADEN_API_KEY,
-      apiUrl: (process.env.FADEN_API_URL ?? DEFAULT_API_URL).replace(/\/$/, ""),
+      apiUrl: envUrl ?? DEFAULT_API_URL,
       source: "env",
     };
   }
+  const path = configPath();
+  let raw: string;
   try {
-    const raw = await readFile(configPath(), "utf8");
-    return { ...(JSON.parse(raw) as CliConfig), source: "file" };
-  } catch {
-    throw new CliError(
-      "not logged in. Run `faden login`, or set FADEN_API_KEY for a non-interactive environment",
-      EXIT.auth,
-    );
+    raw = await readFile(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new CliError(
+        "not logged in. Run `faden login`, or set FADEN_API_KEY for a non-interactive environment",
+        EXIT.auth,
+      );
+    }
+    throw new CliError(`cannot read config ${path}: ${(err as Error).message}`, EXIT.auth);
   }
+  let parsed: Partial<CliConfig>;
+  try {
+    parsed = JSON.parse(raw) as Partial<CliConfig>;
+  } catch {
+    throw new CliError(`corrupt config file at ${path}: invalid JSON. Re-run \`faden login\``, EXIT.auth);
+  }
+  if (!parsed || typeof parsed.apiKey !== "string" || !parsed.apiKey) {
+    throw new CliError(`invalid config file at ${path}: missing apiKey. Re-run \`faden login\``, EXIT.auth);
+  }
+  const fileUrl =
+    typeof parsed.apiUrl === "string" && parsed.apiUrl ? parsed.apiUrl.replace(/\/+$/, "") : DEFAULT_API_URL;
+  return {
+    apiKey: parsed.apiKey,
+    apiUrl: envUrl ?? fileUrl,
+    source: "file",
+  };
 }
 
 export async function saveConfig(config: CliConfig): Promise<string> {

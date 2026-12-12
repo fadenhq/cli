@@ -55,22 +55,18 @@ export class ApiClient {
     private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
   ) {}
 
-  get apiUrl(): string {
-    return this.config.apiUrl;
-  }
-
   private async request<T>(
     method: string,
     path: string,
     body?: unknown,
-    rawBody?: BodyInit,
+    rawBody?: NonNullable<RequestInit["body"]>,
     options: RequestOptions = {},
   ): Promise<T> {
     const headers: Record<string, string> = {
       authorization: `Bearer ${this.config.apiKey}`,
       ...options.headers,
     };
-    let payload: BodyInit | undefined = rawBody;
+    let payload: RequestInit["body"] = rawBody;
     if (body !== undefined) {
       headers["content-type"] = "application/json";
       payload = JSON.stringify(body);
@@ -132,10 +128,10 @@ export class ApiClient {
   put<T>(path: string, body?: unknown): Promise<T> {
     return this.request<T>("PUT", path, body);
   }
-  postRaw<T>(path: string, rawBody: BodyInit, options?: RequestOptions): Promise<T> {
+  postRaw<T>(path: string, rawBody: NonNullable<RequestInit["body"]>, options?: RequestOptions): Promise<T> {
     return this.request<T>("POST", path, undefined, rawBody, options);
   }
-  putRaw<T>(path: string, rawBody: BodyInit, options?: RequestOptions): Promise<T> {
+  putRaw<T>(path: string, rawBody: NonNullable<RequestInit["body"]>, options?: RequestOptions): Promise<T> {
     return this.request<T>("PUT", path, undefined, rawBody, options);
   }
   delete<T>(path: string): Promise<T> {

@@ -50,6 +50,7 @@ describe("faden MCP server", () => {
         "disconnect_account",
         "get_post_status",
         "get_usage",
+        "list_account_boards",
         "list_accounts",
         "list_media",
         "list_platform_constraints",
@@ -236,5 +237,150 @@ describe("faden MCP server", () => {
       expect(json.type, tool.name).toBe("object");
       expect(json.additionalProperties, tool.name).toBe(false);
     }
+  });
+
+  it("supports scheduledFrom/scheduledTo on list_posts, reflow on cancel_post, and list_account_boards", async () => {
+    const api = fakeApi({ "/v1/accounts/acc%2F1/boards": { boards: [{ id: "b_1", name: "Ideas" }] } });
+    const client = await connect(api);
+
+    await client.callTool({
+      name: "list_posts",
+      arguments: { scheduledFrom: "2026-08-01T00:00:00Z", scheduledTo: "2026-09-01T00:00:00Z" },
+    });
+    await client.callTool({ name: "cancel_post", arguments: { postId: "p-9", reflow: true } });
+    const boards = await client.callTool({ name: "list_account_boards", arguments: { accountId: "acc/1" } });
+
+    expect(JSON.parse((boards.content as { text: string }[])[0]!.text)).toEqual({ boards: [{ id: "b_1", name: "Ideas" }] });
+    expect(api.calls).toEqual([
+      {
+        method: "GET",
+        path: "/v1/posts?scheduledFrom=2026-08-01T00%3A00%3A00Z&scheduledTo=2026-09-01T00%3A00%3A00Z",
+      },
+      { method: "DELETE", path: "/v1/posts/p-9?reflow=true" },
+      { method: "GET", path: "/v1/accounts/acc%2F1/boards" },
+    ]);
+  });
+
+  it("delete_media supports dryRun preview without deleting", async () => {
+    const api = fakeApi({
+      "/v1/media": { media: [{ id: "m-1", mimeType: "image/png", posts: ["p-1"] }], nextCursor: null },
+    });
+    const client = await connect(api);
+
+    const preview = await client.callTool({ name: "delete_media", arguments: { mediaId: "m-1", dryRun: true } });
+    expect(preview.isError).toBeFalsy();
+    expect(JSON.parse((preview.content as { text: string }[])[0]!.text)).toMatchObject({
+      dryRun: true,
+      mediaId: "m-1",
+      found: true,
+      media: { id: "m-1" },
+      request: { method: "DELETE", path: "/v1/media/m-1" },
+    });
+    expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  it("connect_account rejects partial credentials and forwards complete credential pairs", async () => {
+    const api = fakeApi({ "/v1/accounts/bluesky/connect": { accounts: ["alice.bsky.social"] } });
+    const client = await connect(api);
+
+    const onlyId = await client.callTool({
+      name: "connect_account",
+      arguments: { platform: "bluesky", identifier: "alice.bsky.social" },
+    });
+    const onlyPass = await client.callTool({
+      name: "connect_account",
+      arguments: { platform: "bluesky", appPassword: "secret" },
+    });
+    expect(onlyId.isError).toBe(true);
+    expect(onlyPass.isError).toBe(true);
+    expect(api.calls).toHaveLength(0);
+
+    const ok = await client.callTool({
+      name: "connect_account",
+      arguments: { platform: "bluesky", identifier: "alice.bsky.social", appPassword: "secret" },
+    });
+    expect(ok.isError).toBeFalsy();
+    expect(api.calls).toEqual([
+      {
+        method: "POST",
+        path: "/v1/accounts/bluesky/connect",
+        body: { identifier: "alice.bsky.social", appPassword: "secret" },
+      },
+    ]);
+  });
+
+  it("serves tools/list and offline tools without loading credentials, and retries failed loaders", async () => {
+    let shouldFail = true;
+    const api = fakeApi({ "/v1/accounts": { accounts: [] } });
+    let loaderCalls = 0;
+    const loader = async () => {
+      loaderCalls++;
+      if (shouldFail) throw new Error("not logged in");
+      return api;
+    };
+
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const server = buildMcpServer(loader);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    const listed = await client.listTools();
+    expect(listed.tools.length).toBe(TOOLS.length);
+    const offline = await client.callTool({ name: "list_platform_constraints", arguments: { platform: "x" } });
+    expect(offline.isError).toBeFalsy();
+    expect(loaderCalls).toBe(0);
+
+    const failedOnline = await client.callTool({ name: "list_accounts", arguments: {} });
+    expect(failedOnline.isError).toBe(true);
+    expect((failedOnline.content as { text: string }[])[0]!.text).toContain("not logged in");
+    expect(loaderCalls).toBe(1);
+
+    shouldFail = false;
+    const recoveredOnline = await client.callTool({ name: "list_accounts", arguments: {} });
+    expect(recoveredOnline.isError).toBeFalsy();
+    expect(loaderCalls).toBe(2);
+  });
+
+  it("covers approve_post, post_analytics, upload_media, and unknown tool errors (#212)", async () => {
+    const { mkdtemp, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = await mkdtemp(join(tmpdir(), "faden-mcp-"));
+    const pngPath = join(dir, "shot.png");
+    await writeFile(pngPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+    const api = fakeApi({
+      "/v1/posts/p-1/approve": { postId: "p-1", status: "scheduled" },
+      "/v1/posts/p-1/analytics": { postId: "p-1", targets: [] },
+      "/v1/media": { mediaId: "m-1", publicUrl: "https://media.test/m-1" },
+    });
+    (api as unknown as { putRaw: (p: string) => Promise<unknown> }).putRaw = async (path: string) => {
+      api.calls.push({ method: "PUT", path });
+      return { id: "m-1", publicUrl: "https://media.test/m-1" };
+    };
+    const client = await connect(api);
+
+    const approved = await client.callTool({
+      name: "approve_post",
+      arguments: { postId: "p-1", scheduledFor: "2026-10-01T10:00:00Z" },
+    });
+    expect(approved.isError).toBeFalsy();
+
+    const analytics = await client.callTool({ name: "post_analytics", arguments: { postId: "p-1" } });
+    expect(analytics.isError).toBeFalsy();
+
+    const uploaded = await client.callTool({ name: "upload_media", arguments: { filePath: pngPath } });
+    expect(uploaded.isError).toBeFalsy();
+
+    expect(api.calls).toContainEqual({
+      method: "POST",
+      path: "/v1/posts/p-1/approve",
+      body: { scheduledFor: "2026-10-01T10:00:00Z" },
+    });
+    expect(api.calls).toContainEqual({ method: "GET", path: "/v1/posts/p-1/analytics" });
+    expect(api.calls.some((c) => c.method === "PUT" && c.path === "/v1/media/m-1/content")).toBe(true);
+
+    const unknown = await client.callTool({ name: "does_not_exist", arguments: {} });
+    expect(unknown.isError).toBe(true);
   });
 });

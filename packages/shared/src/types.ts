@@ -1,4 +1,3 @@
-import type { Platform } from "./platforms.js";
 import type { PublishOptions } from "./overrides.js";
 
 /** Lifecycle of a whole post (aggregate of its per-platform targets). */
@@ -21,6 +20,10 @@ export const TARGET_STATUSES = [
 ] as const;
 export type TargetStatus = (typeof TARGET_STATUSES)[number];
 
+/** Workspace membership roles: admins manage keys/members; members publish. */
+export const MEMBER_ROLES = ["admin", "member"] as const;
+export type MemberRole = (typeof MEMBER_ROLES)[number];
+
 /** A media asset referenced by a post. `url` must be publicly reachable at publish time. */
 export interface MediaRef {
   url: string;
@@ -28,21 +31,6 @@ export interface MediaRef {
   sizeBytes: number;
   /** Video length, when known (client-declared at upload; media is never probed with ffmpeg). */
   durationSeconds?: number;
-}
-
-/** Normalized result of publishing to a single platform — the granular per-target detail. */
-export interface TargetResult {
-  platform: Platform;
-  status: TargetStatus;
-  /** Native id returned by the platform on success (tweet id, share urn, video id, …). */
-  nativePostId?: string;
-  /** Public URL of the post on the platform, when one exists. */
-  permalink?: string;
-  /** Stable machine-readable code on failure, e.g. `rate_limited`, `media_invalid`, `auth_expired`. */
-  errorCode?: string;
-  /** Human-readable diagnostic detail on failure. */
-  errorDetail?: string;
-  attempts: number;
 }
 
 /** What a connector needs to perform a single publish. */

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { CliError, EXIT } from "./exit.js";
 
 /** Read all of stdin. Agents pipe content in rather than shell-escaping multi-line text. */
-export async function readStdin(): Promise<string> {
+async function readStdin(): Promise<string> {
   if (process.stdin.isTTY) {
     throw new CliError(
       "`-` reads from stdin, but stdin is a terminal. Pipe something in:\n" +
@@ -30,9 +30,4 @@ export async function resolveInput(value: string): Promise<string> {
     }
   }
   return value;
-}
-
-/** True when the value needs an async read — lets callers skip the await on the common path. */
-export function isIndirect(value: string | undefined): boolean {
-  return value === "-" || (value?.startsWith("@") ?? false);
 }

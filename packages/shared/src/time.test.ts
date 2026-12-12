@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { todayInZone, tzOffsetMinutes, zonedWallTimeToUtc } from "./time.js";
+import { isValidTimeZone, todayInZone, tzOffsetMinutes, zonedWallTimeToUtc } from "./time.js";
 
 describe("zonedWallTimeToUtc", () => {
   it.each([
@@ -86,5 +86,10 @@ describe("todayInZone", () => {
     const now = Date.parse("2026-01-15T02:00:00Z");
     expect(todayInZone("America/New_York", now).toISOString()).toBe("2026-01-14T12:00:00.000Z");
     expect(todayInZone("Asia/Tokyo", now).toISOString()).toBe("2026-01-15T12:00:00.000Z");
+  });
+
+  it("isValidTimeZone accepts IANA zones and rejects unknown ones (#212)", () => {
+    expect(isValidTimeZone("Europe/Berlin")).toBe(true);
+    expect(isValidTimeZone("Not/A_Real_Zone")).toBe(false);
   });
 });

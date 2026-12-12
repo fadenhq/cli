@@ -47,7 +47,7 @@ describe("validateForPlatform", () => {
       sizeBytes: 1000,
       durationSeconds: 200,
     };
-    expect(validateForPlatform("linkedin", "v", [video])).toEqual([]); // 30 min limit
+    expect(validateForPlatform("facebook", "v", [video])).toEqual([]); // 240 min limit
     const issues = validateForPlatform("x", "v", [video]); // 140 s limit
     expect(issues.map((i) => i.code)).toContain("media_too_long");
   });
@@ -67,6 +67,51 @@ describe("validateForPlatform", () => {
     const video: MediaRef = { url: "https://cdn.example/a.mp4", mimeType: "video/mp4", sizeBytes: 1000 };
     const issues = validateForPlatform("pinterest", "pin", [video], { boardId: "b1" });
     expect(issues.map((i) => i.code)).toContain("media_unsupported");
+  });
+
+  it("matches LinkedIn v1 connector limits (single image, no video) (#224)", () => {
+    const video: MediaRef = { url: "https://cdn.example/a.mp4", mimeType: "video/mp4", sizeBytes: 1000 };
+    expect(validateForPlatform("linkedin", "post", [video]).map((i) => i.code)).toContain("media_unsupported");
+    expect(validateForPlatform("linkedin", "post", [jpeg(1000), jpeg(1000)]).map((i) => i.code)).toContain("too_many_media");
+    expect(validateForPlatform("linkedin", "post", [jpeg(1000)])).toEqual([]);
+  });
+
+  it("matches Threads v1 connector limit (single attachment) (#224)", () => {
+    expect(validateForPlatform("threads", "post", [jpeg(1000), jpeg(1000)]).map((i) => i.code)).toContain("too_many_media");
+    expect(validateForPlatform("threads", "post", [jpeg(1000)])).toEqual([]);
+  });
+
+  it("rejects mixed image+video and multiple videos on Facebook (#224)", () => {
+    const video: MediaRef = { url: "https://cdn.example/a.mp4", mimeType: "video/mp4", sizeBytes: 1000 };
+    expect(validateForPlatform("facebook", "post", [jpeg(1000), video]).map((i) => i.code)).toContain("media_unsupported");
+    expect(validateForPlatform("facebook", "post", [video, video]).map((i) => i.code)).toContain("media_unsupported");
+    expect(validateForPlatform("facebook", "post", [jpeg(1000), jpeg(1000)])).toEqual([]);
+    expect(validateForPlatform("facebook", "post", [video])).toEqual([]);
+  });
+
+  it("requires linkUrl for non-CALL Google Business CTAs (#224)", () => {
+    expect(
+      validateForPlatform("google_business", "post", [], { locationId: "locations/1", ctaType: "LEARN_MORE" }).map((i) => i.code),
+    ).toEqual(["link_required"]);
+    expect(
+      validateForPlatform("google_business", "post", [], {
+        locationId: "locations/1",
+        ctaType: "LEARN_MORE",
+        linkUrl: "https://example.com",
+      }),
+    ).toEqual([]);
+    expect(validateForPlatform("google_business", "post", [], { locationId: "locations/1", ctaType: "CALL" })).toEqual([]);
+  });
+
+  it("enforces google_business location_required, exact boundaries, and unknown MIME types (#212)", () => {
+    expect(validateForPlatform("google_business", "hello", []).map((i) => i.code)).toEqual(["location_required"]);
+    // Exact boundary values pass
+    expect(validateForPlatform("x", "a".repeat(280), [jpeg(5 * 1024 * 1024)])).toEqual([]);
+    const exactVid: MediaRef = { url: "https://cdn.example/v.mp4", mimeType: "video/mp4", sizeBytes: 1000, durationSeconds: 140 };
+    expect(validateForPlatform("x", "ok", [exactVid])).toEqual([]);
+    // Non-image, non-video MIME type is rejected as media_unsupported
+    const pdf: MediaRef = { url: "https://cdn.example/doc.pdf", mimeType: "application/pdf", sizeBytes: 1000 };
+    expect(validateForPlatform("x", "doc", [pdf]).map((i) => i.code)).toContain("media_unsupported");
   });
 });
 

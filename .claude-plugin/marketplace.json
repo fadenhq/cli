@@ -8,7 +8,7 @@
     {
       "name": "faden",
       "source": "./plugin",
-      "description": "Publish and schedule social-media posts across X, LinkedIn, Facebook, Instagram and Threads through the faden API: MCP tools + a posting skill."
+      "description": "Publish and schedule social-media posts across X, LinkedIn, Facebook, Instagram, Threads, Bluesky, TikTok, YouTube, Pinterest and Google Business through the faden API: MCP tools + a posting skill."
     }
   ]
 }

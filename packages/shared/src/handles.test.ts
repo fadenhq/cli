@@ -28,6 +28,14 @@ describe("uniqueHandle", () => {
     expect(uniqueHandle("", new Set())).toBe("account");
     expect(uniqueHandle("", new Set(["account"]))).toBe("account-2");
   });
+
+  it("strips dangling hyphens when length-capping before appending a collision suffix (#221)", () => {
+    // 57 a's + "-bc" = 60 chars; slicing to 58 leaves a trailing "-" before "-2".
+    const sixty = `${"a".repeat(57)}-bc`;
+    const candidate = uniqueHandle(sixty, new Set([sixty]));
+    expect(candidate).toBe(`${"a".repeat(57)}-2`);
+    expect(accountHandleSchema.safeParse(candidate).success).toBe(true);
+  });
 });
 
 describe("accountHandleSchema", () => {

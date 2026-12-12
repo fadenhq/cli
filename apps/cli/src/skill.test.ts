@@ -1,10 +1,9 @@
-import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
-import { ERROR_CODES } from "@fadenhq/shared";
+import { ERROR_CODES } from "@fadenhq/shared/types";
+import type { Command } from "commander";
 import { describe, expect, it } from "vitest";
 import { TOOLS } from "./mcp.js";
+import { createProgram } from "./program.js";
 
 /**
  * The skill (`plugin/skills/faden/SKILL.md`) is documentation an agent executes, so a command
@@ -16,8 +15,6 @@ import { TOOLS } from "./mcp.js";
  * update` refreshes it) — that half is the user's. This half is ours: what we publish is true.
  */
 
-const execFileAsync = promisify(execFile);
-const CLI_DIR = fileURLToPath(new URL("..", import.meta.url));
 // Same relative layout in this monorepo and in the public fadenhq/cli mirror.
 const SKILL = readFileSync(new URL("../../../plugin/skills/faden/SKILL.md", import.meta.url), "utf8");
 
@@ -40,24 +37,33 @@ function referencedIdentifiers(): string[] {
   return [...new Set([...SKILL.matchAll(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g)].map((m) => m[0]))];
 }
 
-/** Subcommand names commander lists under a parent's `Commands:` heading. */
-async function listedCommands(parent: string[]): Promise<string[]> {
-  const { stdout } = await execFileAsync("node", ["--import", "tsx", "src/index.ts", ...parent, "--help"], {
-    cwd: CLI_DIR,
-  });
-  const section = stdout.split(/^Commands:$/m)[1] ?? "";
-  // Entries start at a fixed indent; wrapped description lines are indented further. A command
-  // with aliases is listed as `login|setup`, and every spelling of it counts as existing.
-  return [...section.matchAll(/^ {2}(\S+)/gm)].flatMap((m) => m[1]!.split("|"));
+/** Subcommand names and aliases registered on a commander parent node, walked in-process. */
+function listedCommands(program: Command, parent: string[]): string[] {
+  let node: Command | undefined = program;
+  for (const segment of parent) {
+    node = node.commands.find((c) => c.name() === segment || c.aliases().includes(segment));
+    if (!node) return [];
+  }
+  return node.commands.flatMap((c) => [c.name(), ...c.aliases()]);
 }
 
 describe("the plugin ships as a version of the CLI", () => {
   // The plugin is how Claude Code installs the MCP server, which *is* the CLI — so a plugin
   // version that lags the release it carries is a version number that means nothing. Claude
   // Code shows it in `/plugin`, making it the only version a user of the plugin can see.
-  it("declares the same version as the package it runs", () => {
-    const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8")) as { version: string };
-    expect(read("../../../plugin/.claude-plugin/plugin.json").version).toBe(read("../package.json").version);
+  it("declares the same version and license as the package it runs, with valid MCP/marketplace manifests (#212)", () => {
+    const read = <T,>(path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8")) as T;
+    const pkg = read<{ version: string; license: string }>("../package.json");
+    const plugin = read<{ version: string; license: string }>("../../../plugin/.claude-plugin/plugin.json");
+    expect(plugin.version).toBe(pkg.version);
+    expect(plugin.license).toBe(pkg.license);
+
+    const mcpJson = read<{ mcpServers: Record<string, { command: string; args: string[] }> }>("../../../plugin/.mcp.json");
+    expect(mcpJson.mcpServers.faden).toBeDefined();
+    expect(mcpJson.mcpServers.faden!.args).toContain("mcp");
+
+    const marketplace = read<{ plugins: Array<{ name: string }> }>("../../../.claude-plugin/marketplace.json");
+    expect(marketplace.plugins.some((p) => p.name === "faden")).toBe(true);
   });
 });
 
@@ -94,7 +100,8 @@ describe("the faden skill stays true to the CLI", () => {
     expect(referencedIdentifiers().filter((name) => !known.has(name))).toEqual([]);
   });
 
-  it("runs only commands the CLI actually has", async () => {
+  it("runs only commands the CLI actually has", () => {
+    const program = createProgram();
     const missing: string[] = [];
     const groups = new Map<string, string[]>();
     for (const command of referencedCommands()) {
@@ -102,12 +109,10 @@ describe("the faden skill stays true to the CLI", () => {
       const parent = words.slice(0, -1).join(" ");
       groups.set(parent, [...(groups.get(parent) ?? []), words[words.length - 1]!]);
     }
-    // `--help` alone cannot answer this: commander short-circuits on it and exits 0 even for a
-    // command it does not have, so ask the parent what it lists instead.
     for (const [parent, children] of groups) {
-      const listed = new Set(await listedCommands(parent === "" ? [] : parent.split(" ")));
+      const listed = new Set(listedCommands(program, parent === "" ? [] : parent.split(" ")));
       missing.push(...children.filter((c) => !listed.has(c)).map((c) => `${parent} ${c}`.trim()));
     }
     expect(missing).toEqual([]);
-  }, 30_000);
+  });
 });

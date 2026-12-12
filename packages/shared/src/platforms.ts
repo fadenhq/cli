@@ -28,7 +28,7 @@ export const CREDENTIAL_CONNECT_PLATFORMS = ["bluesky"] as const satisfies reado
  * OAuth scopes faden needs to post media, per platform. Accounts connected before a scope was added
  * (X's `media.write`, #157) must reconnect to grant it; text-only posts still work without it.
  */
-export const MEDIA_SCOPES: Partial<Record<Platform, readonly string[]>> = { x: ["media.write"] };
+const MEDIA_SCOPES: Partial<Record<Platform, readonly string[]>> = { x: ["media.write"] };
 
 /**
  * Media scopes an account's stored grant lacks. `scopes` is the space-separated grant from the
@@ -52,7 +52,7 @@ export function isPlatform(value: string): value is Platform {
  * `maxImageBytes` / `maxVideoBytes` are upper bounds; concrete connectors may tighten them.
  * Since media is pass-through (no transcoding), out-of-spec assets are rejected up front.
  */
-export interface PlatformConstraints {
+interface PlatformConstraints {
   /** Max characters in the post body. */
   maxContentLength: number;
   /** Max number of media attachments per post. */
@@ -76,11 +76,11 @@ export interface PlatformConstraints {
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
-export const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
-export const ACCEPTED_VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"] as const;
+const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
+const ACCEPTED_VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"] as const;
 /** Every media MIME type accepted by at least one platform in the constraint matrix (#151). */
 export const ACCEPTED_MEDIA_TYPES = [...ACCEPTED_IMAGE_TYPES, ...ACCEPTED_VIDEO_TYPES] as const;
-export type AcceptedMediaType = (typeof ACCEPTED_MEDIA_TYPES)[number];
+type AcceptedMediaType = (typeof ACCEPTED_MEDIA_TYPES)[number];
 
 /**
  * Uploads (#160): Cloudflare caps a request body at 100 MB, so a file larger than
@@ -104,9 +104,6 @@ export function isAcceptedMediaType(value: string): value is AcceptedMediaType {
   return (ACCEPTED_MEDIA_TYPES as readonly string[]).includes(value);
 }
 
-const IMAGE_TYPES = ACCEPTED_IMAGE_TYPES;
-const VIDEO_TYPES = ACCEPTED_VIDEO_TYPES;
-
 export const PLATFORM_CONSTRAINTS: Record<Platform, PlatformConstraints> = {
   x: {
     maxContentLength: 280,
@@ -116,21 +113,21 @@ export const PLATFORM_CONSTRAINTS: Record<Platform, PlatformConstraints> = {
     requiresMedia: false,
     maxImageBytes: 5 * MB,
     maxVideoBytes: 512 * MB,
-    acceptedImageTypes: IMAGE_TYPES,
+    acceptedImageTypes: ACCEPTED_IMAGE_TYPES,
     acceptedVideoTypes: ["video/mp4"],
     maxVideoDurationSeconds: 140, // 140s on standard API access
   },
+  // Multi-image and video use separate LinkedIn APIs — single image only in connector v1 (#224).
   linkedin: {
     maxContentLength: 3000,
-    maxMediaCount: 9,
+    maxMediaCount: 1,
     allowsImages: true,
-    allowsVideo: true,
+    allowsVideo: false,
     requiresMedia: false,
     maxImageBytes: 10 * MB,
-    maxVideoBytes: 5 * GB,
-    acceptedImageTypes: IMAGE_TYPES,
-    acceptedVideoTypes: VIDEO_TYPES,
-    maxVideoDurationSeconds: 30 * 60,
+    maxVideoBytes: 0,
+    acceptedImageTypes: ACCEPTED_IMAGE_TYPES,
+    acceptedVideoTypes: [],
   },
   instagram: {
     maxContentLength: 2200,
@@ -152,13 +149,14 @@ export const PLATFORM_CONSTRAINTS: Record<Platform, PlatformConstraints> = {
     requiresMedia: false,
     maxImageBytes: 10 * MB,
     maxVideoBytes: 4 * GB,
-    acceptedImageTypes: IMAGE_TYPES,
-    acceptedVideoTypes: VIDEO_TYPES,
+    acceptedImageTypes: ACCEPTED_IMAGE_TYPES,
+    acceptedVideoTypes: ACCEPTED_VIDEO_TYPES,
     maxVideoDurationSeconds: 240 * 60,
   },
+  // Carousel containers not yet implemented — single image or video in connector v1 (#224).
   threads: {
     maxContentLength: 500,
-    maxMediaCount: 10,
+    maxMediaCount: 1,
     allowsImages: true,
     allowsVideo: true,
     requiresMedia: false,

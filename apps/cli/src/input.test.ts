@@ -1,8 +1,16 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { isIndirect, resolveInput } from "./input.js";
+import { Readable } from "node:stream";
+import { afterEach, describe, expect, it } from "vitest";
+import { CliError, EXIT } from "./exit.js";
+import { resolveInput } from "./input.js";
+
+const origStdin = process.stdin;
+
+afterEach(() => {
+  Object.defineProperty(process, "stdin", { value: origStdin, configurable: true });
+});
 
 describe("resolveInput", () => {
   it("passes a literal through untouched", async () => {
@@ -20,13 +28,19 @@ describe("resolveInput", () => {
   it("explains a missing file rather than surfacing a raw ENOENT", async () => {
     await expect(resolveInput("@/definitely/not/here.txt")).rejects.toThrow(/cannot read/);
   });
-});
 
-describe("isIndirect", () => {
-  it("recognises the stdin and file conventions", () => {
-    expect(isIndirect("-")).toBe(true);
-    expect(isIndirect("@notes.txt")).toBe(true);
-    expect(isIndirect("plain")).toBe(false);
-    expect(isIndirect(undefined)).toBe(false);
+  it("refuses `-` when stdin is a TTY with EXIT.validation (#212)", async () => {
+    Object.defineProperty(process, "stdin", { value: { isTTY: true }, configurable: true });
+    await expect(resolveInput("-")).rejects.toThrow(CliError);
+    await expect(resolveInput("-")).rejects.toMatchObject({ exitCode: EXIT.validation });
+  });
+
+  it("reads multi-chunk UTF-8 split mid-character from stdin on `-` (#212)", async () => {
+    const encoded = Buffer.from("hello 🌍\n");
+    // "hello " is 6 bytes, so splitting at byte 8 cuts the 4-byte UTF-8 emoji in half.
+    const stream = Readable.from([encoded.subarray(0, 8), encoded.subarray(8)]);
+    Object.assign(stream, { isTTY: false });
+    Object.defineProperty(process, "stdin", { value: stream, configurable: true });
+    expect(await resolveInput("-")).toBe("hello 🌍\n");
   });
 });

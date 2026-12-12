@@ -14,7 +14,8 @@ export interface ValidationIssue {
     | "media_too_large"
     | "media_too_long"
     | "board_required"
-    | "location_required";
+    | "location_required"
+    | "link_required";
   detail: string;
 }
 
@@ -66,6 +67,14 @@ export function validateForPlatform(
     });
   }
 
+  if (platform === "google_business" && options?.ctaType && options.ctaType !== "CALL" && !options.linkUrl) {
+    issues.push({
+      platform,
+      code: "link_required",
+      detail: `google business ctaType ${options.ctaType} requires a linkUrl`,
+    });
+  }
+
   if (content.length > c.maxContentLength) {
     issues.push({
       platform,
@@ -84,6 +93,18 @@ export function validateForPlatform(
 
   if (c.requiresMedia && media.length === 0) {
     issues.push({ platform, code: "media_required", detail: `${platform} requires at least one media attachment` });
+  }
+
+  if (platform === "facebook") {
+    const videos = media.filter((m) => m.mimeType.startsWith("video/"));
+    const images = media.filter((m) => m.mimeType.startsWith("image/"));
+    if (videos.length > 1 || (videos.length > 0 && images.length > 0)) {
+      issues.push({
+        platform,
+        code: "media_unsupported",
+        detail: "facebook supports images or a single video, not both",
+      });
+    }
   }
 
   for (const m of media) {

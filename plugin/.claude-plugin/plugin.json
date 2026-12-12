@@ -1,13 +1,13 @@
 {
   "name": "faden",
   "version": "0.4.1",
-  "description": "Publish and schedule social-media posts across X, LinkedIn, Facebook, Instagram and Threads through the faden API.",
+  "description": "Publish and schedule social-media posts across X, LinkedIn, Facebook, Instagram, Threads, Bluesky, TikTok, YouTube, Pinterest and Google Business through the faden API.",
   "author": {
     "name": "Timur Olzhabayev",
     "url": "https://github.com/tolzhabayev"
   },
   "homepage": "https://faden.io",
   "repository": "https://github.com/fadenhq/cli",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "keywords": ["social-media", "publishing", "cross-posting", "mcp", "scheduling"]
 }

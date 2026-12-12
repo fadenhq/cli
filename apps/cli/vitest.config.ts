@@ -8,8 +8,8 @@ export default defineConfig({
       include: ["src/**/*.ts"],
       exclude: ["src/**/*.test.ts"],
       reporter: ["text-summary"],
-      // Floors at the level reached in #171. Raise them when coverage goes up; never lower them.
-      thresholds: { statements: 29, branches: 24, functions: 33, lines: 31 },
+      // Floors raised in #212 (in-process CLI command, MCP, and utility tests).
+      thresholds: { statements: 77, branches: 62, functions: 75, lines: 80 },
     },
   },
 });

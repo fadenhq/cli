@@ -15,15 +15,28 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   webm: "video/webm",
 };
 
+function mimeByExtension(path: string): string | null {
+  const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const dot = path.lastIndexOf(".");
+  if (dot === -1 || dot <= slash) return null;
+  return MIME_BY_EXTENSION[path.slice(dot + 1).toLowerCase()] ?? null;
+}
+
 /** Best-effort MIME from a file extension; callers can override with an explicit type. */
 export function guessMime(filePath: string): string {
-  const ext = filePath.split(".").pop()?.toLowerCase();
-  return MIME_BY_EXTENSION[ext ?? ""] ?? "application/octet-stream";
+  return mimeByExtension(filePath) ?? "application/octet-stream";
 }
 
 /** MIME for a media *URL*, or null when the extension gives no answer (query strings, CDN paths). */
 export function guessMimeFromUrl(url: string): string | null {
-  const path = url.split(/[?#]/)[0] ?? url;
-  const ext = path.split(".").pop()?.toLowerCase();
-  return MIME_BY_EXTENSION[ext ?? ""] ?? null;
+  const q = url.search(/[?#]/);
+  const clean = q === -1 ? url : url.slice(0, q);
+  // Skip scheme + authority (`https://host:port`) so a TLD like `https://site.mov` never matches (#224).
+  const scheme = clean.indexOf("://");
+  if (scheme !== -1) {
+    const pathStart = clean.indexOf("/", scheme + 3);
+    if (pathStart === -1) return null;
+    return mimeByExtension(clean.slice(pathStart));
+  }
+  return mimeByExtension(clean);
 }

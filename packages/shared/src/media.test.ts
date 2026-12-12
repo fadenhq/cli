@@ -21,5 +21,7 @@ describe("guessMimeFromUrl", () => {
   it("returns null instead of guessing when the URL has no known extension", () => {
     expect(guessMimeFromUrl("https://cdn.test/assets/12345")).toBeNull();
     expect(guessMimeFromUrl("https://cdn.test/file.php?id=a.jpg")).toBeNull();
+    expect(guessMimeFromUrl("https://site.mov")).toBeNull();
+    expect(guessMimeFromUrl("https://cdn.test/dir.mov/asset")).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { CliError, EXIT } from "./exit.js";
 
-export type OutputFormat = "json" | "text";
+type OutputFormat = "json" | "text";
 
 let format: OutputFormat = "json";
 let hintsEnabled = true;
@@ -29,9 +29,9 @@ export function outputFormat(): OutputFormat {
  * Print a result. `text` renders the human view when one is supplied and the format asks for it;
  * everything else falls back to JSON, so no command can leave an agent with unparseable output.
  */
-export function emit(data: unknown, text?: (data: never) => string): void {
+export function emit<T>(data: T, text?: (data: T) => string): void {
   if (format === "text" && text) {
-    console.log(text(data as never));
+    console.log(text(data));
     return;
   }
   console.log(JSON.stringify(data, null, 2));
@@ -44,4 +44,12 @@ export function emit(data: unknown, text?: (data: never) => string): void {
 export function hint(...commands: string[]): void {
   if (!hintsEnabled || commands.length === 0) return;
   console.error(`next: ${commands.join("\n      ")}`);
+}
+
+/** Column-aligned ASCII table for `--output text` views. */
+export function formatTable(header: string[], rows: string[][]): string {
+  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length)));
+  return [header, ...rows]
+    .map((line) => header.map((_, i) => (line[i] ?? "").padEnd(widths[i]!)).join("  ").trimEnd())
+    .join("\n");
 }

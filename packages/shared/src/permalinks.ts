@@ -36,9 +36,12 @@ export function postPermalink(platform: Platform, nativePostId: string): string 
       return id.startsWith("urn:li:") ? `https://www.linkedin.com/feed/update/${segment(id)}/` : null;
     case "facebook": {
       // Page posts come back as `{pageId}_{postId}`; videos as a bare object id.
-      const [pageId, postId] = id.split("_");
-      if (pageId === undefined) return null;
-      return postId === undefined || postId === ""
+      const sep = id.indexOf("_");
+      if (sep === -1) return `https://www.facebook.com/${segment(id)}`;
+      const pageId = id.slice(0, sep);
+      const postId = id.slice(sep + 1);
+      if (pageId === "") return null;
+      return postId === ""
         ? `https://www.facebook.com/${segment(pageId)}`
         : `https://www.facebook.com/${segment(pageId)}/posts/${segment(postId)}`;
     }

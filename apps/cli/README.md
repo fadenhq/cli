@@ -34,34 +34,48 @@ faden whoami
 faden accounts connect x          # prints an OAuth URL to open
 faden accounts connect bluesky --identifier you.bsky.social --app-password xxxx-xxxx-xxxx-xxxx
 faden accounts list
+faden accounts rename <accountId> <handle>
+faden accounts disconnect <account> --dry-run
 faden accounts boards <accountId>   # destination picker: Pinterest boards / Google Business locations
 faden posts create -p x,linkedin -c "Shipping today" --at "2026-07-01T09:00 America/New_York"
 faden posts create -p x -c "now" -m https://cdn.example/a.jpg
 faden media upload ./shot.png      # local file -> hosted public URL for -m
+faden media list
+faden media rm <mediaId> --dry-run
 faden posts create -p pinterest -c "Pin it" -m https://cdn.example/a.jpg --board <boardId>
 faden posts create -p google_business -c "Summer hours start Monday" --location <locationId>
 faden posts create -p x,linkedin -c "draft for review" --draft
 faden queue set -z Europe/Berlin -s mon@09:00 -s thu@17:30
 faden posts create -p x -c "cadence post" --queue   # next free queue slot
 faden queue list
+faden posts edit <postId> -c "Corrected copy"
 faden posts approve <postId> --at "2026-07-01T09:00 Europe/Berlin"
 faden posts get <postId>
-faden posts cancel <postId>
-faden posts analytics <postId>  # per-platform metrics table
+faden posts cancel <postId>        # add --reflow to shift later queued posts forward
+faden posts retry <postId>         # re-publish failed targets only
+faden posts analytics <postId>     # per-platform metrics table
 faden posts list --status scheduled --all
-faden usage                     # consumption vs plan quotas
+faden webhooks add https://app.example/hooks/faden
+faden webhooks list
+faden webhooks test <webhookId>
+faden webhooks deliveries <webhookId> --status failed
+faden webhooks update <webhookId> --status active
+faden webhooks rm <webhookId> --dry-run
+faden platforms list               # offline per-platform limits
+faden validate -p x,linkedin -c "Draft copy"
+faden usage                        # consumption vs plan quotas
 faden bulk import posts.csv
-faden keys create ci            # secret printed once
+faden keys create ci               # secret printed once
 faden keys list
-faden keys revoke <keyId> --yes # last active key is protected
+faden keys revoke <keyId> --yes    # last active key is protected
 ```
 
 `--at` accepts either a full ISO 8601 instant or `"<local-datetime> <IANA timezone>"`. The CLI
 converts it to a UTC instant before sending.
 
-Commands are resource-first (`faden posts create|get|list|edit|approve|cancel|analytics`). The
-older top-level verbs (`faden post`, `faden status`, `faden approve`, `faden analytics`) still
-work as aliases for the same commands.
+Commands are resource-first (`faden posts create|get|list|edit|approve|cancel|retry|analytics`).
+The older top-level verbs (`faden post`, `faden status`, `faden analytics`, and `faden setup` for
+`login`) still work as aliases for the same commands.
 
 ## Designed for agents
 
@@ -82,8 +96,9 @@ The primary consumer is an agent, not a human at a keyboard, so:
 - **Retries are safe.** `--idempotency-key <key>` is sent as an `Idempotency-Key` header, and replaying
   a key returns the original post (with `replayed: true`) instead of publishing a second time.
 - **`--dry-run` before anything destructive:** `posts create`, `posts cancel`, `posts approve`,
-  `bulk import`, `queue set`, `keys revoke`. For `posts create` it runs the full per-platform
-  pre-flight locally, with zero API calls.
+  `posts retry`, `accounts disconnect`, `media rm`, `webhooks rm`, `bulk import`, `queue set`,
+  `keys revoke`. For `posts create` it runs the full per-platform pre-flight locally, with zero
+  API calls.
 - **Offline discovery.** `faden platforms list` prints every platform's limits and `faden validate`
   checks content against them. Neither needs credentials or a network call, so content can be sized
   before posting rather than after a 422.
@@ -130,13 +145,15 @@ Or in a JSON MCP config:
 Tools:
 
 - **Posting:** `create_post` (takes `idempotencyKey`, so a retry returns the original post rather
-  than publishing twice), `get_post_status`, `list_posts`, `update_post`, `cancel_post`,
-  `approve_post`, `post_analytics`
-- **Accounts and media:** `list_accounts`, `connect_account` (returns an authUrl for the human to
-  open), `upload_media` (local file → hosted public URL for `mediaUrls`)
+  than publishing twice), `get_post_status`, `list_posts`, `update_post`, `cancel_post` (optional
+  `reflow: true`), `retry_post`, `approve_post`, `post_analytics`
+- **Accounts and media:** `list_accounts`, `list_account_boards` (Pinterest boards / Google
+  Business locations), `connect_account` (returns an authUrl for OAuth or connects Bluesky with
+  credentials), `disconnect_account` (dry-run by default), `upload_media` (local file → hosted
+  public URL for `mediaUrls`), `list_media`, `delete_media` (optional `dryRun: true`)
 - **Planning:** `get_usage`, `list_queue_slots`, `set_queue_slots`
-- **Offline, no API call:** `list_platform_constraints` and `validate_post`, so content can be
-  sized and checked before a `create_post` is attempted
+- **Offline, no API call (no `FADEN_API_KEY` required):** `list_platform_constraints` and
+  `validate_post`, so content can be sized and checked before a `create_post` is attempted
 
 Every tool has a CLI equivalent. The reverse is nearly true: `faden keys` is deliberately CLI-only
 (minting credentials is a human decision, not an agent one), and `faden bulk import` has no tool
@@ -169,10 +186,12 @@ instead of shipping wrong instructions to every install.
 
 ## Bulk CSV format
 
-Header row, then one post per row. `platforms` and `mediaUrls` are `;`/`|`-separated.
+Header row (any column order), then one post per row. `platforms`, `accounts`, and `mediaUrls`
+are `;`/`|`-separated. `draft` and `queue` take `true`/`false`.
 
 ```csv
-content,platforms,mediaUrls,scheduledFor,timezone
-"Hello world",x;linkedin,,2026-07-01T13:00:00Z,
-"With image",x,https://cdn.example/a.jpg,,
+content,platforms,accounts,mediaUrls,scheduledFor,timezone,draft,queue
+"Hello world",x;linkedin,,,2026-07-01T13:00:00Z,,,
+"With image",x,acme-main,https://cdn.example/a.jpg,,,,true
+"For review",linkedin,,,,,true,
 ```

@@ -1,25 +1,25 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server } from "node:http";
 
 /**
  * Browser-based login (loopback flow, à la wrangler/gh):
  *
  * 1. Start a one-shot HTTP server on 127.0.0.1:<random port> with a random `state` nonce.
  * 2. Open `<dashboard>/cli-auth?redirect_uri=http://127.0.0.1:<port>/callback&state=<nonce>`.
- *    The dashboard authenticates the user (Cloudflare Access), lets them pick a workspace and
- *    mints a fresh API key named after this machine.
+ *    The dashboard authenticates the user, lets them pick a workspace and mints a fresh API key
+ *    named after this machine.
  * 3. The page delivers the key back as a top-level form POST to the redirect_uri — a POST body
  *    keeps the secret out of query strings and browser history — echoing `state`.
  */
 
-export interface BrowserLoginResult {
+interface BrowserLoginResult {
   apiKey: string;
   /** Workspace name, when the dashboard includes it (display only). */
   workspace?: string;
 }
 
-export interface BrowserLoginOptions {
+interface BrowserLoginOptions {
   /** Injectable for tests; defaults to the OS open command. */
   openUrl?: (url: string) => void;
   timeoutMs?: number;
@@ -46,15 +46,28 @@ function defaultOpenUrl(url: string): void {
   spawn(cmd, args, { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
 }
 
-function readBody(req: NodeJS.ReadableStream): Promise<string | null> {
+function readBody(req: IncomingMessage): Promise<string | null> {
   return new Promise((resolve) => {
-    let body = "";
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    let done = false;
+    const finish = (value: string | null) => {
+      if (done) return;
+      done = true;
+      resolve(value);
+    };
     req.on("data", (chunk: Buffer) => {
-      body += chunk.toString("utf8");
-      if (body.length > MAX_BODY_BYTES) resolve(null);
+      if (done) return;
+      bytes += chunk.byteLength;
+      if (bytes > MAX_BODY_BYTES) {
+        req.resume();
+        finish(null);
+        return;
+      }
+      chunks.push(chunk);
     });
-    req.on("end", () => resolve(body));
-    req.on("error", () => resolve(null));
+    req.on("end", () => finish(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", () => finish(null));
   });
 }
 
@@ -106,14 +119,18 @@ export async function browserLogin(dashboardUrl: string, options: BrowserLoginOp
   openUrl(authorizeUrl);
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       received,
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("browser login timed out. Retry, or pass --key <apiKey>")), timeoutMs).unref(),
-      ),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("browser login timed out. Retry, or pass --key <apiKey>")), timeoutMs);
+        timer.unref();
+      }),
     ]);
   } finally {
+    if (timer !== undefined) clearTimeout(timer);
     server.close();
+    server.closeAllConnections();
   }
 }

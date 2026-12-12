@@ -3,20 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "./client.js";
-import { guessMime, guessMimeFromUrl, uploadMedia } from "./media.js";
-
-describe("mime guessing", () => {
-  it("maps known extensions and falls back for unknown ones", () => {
-    expect(guessMime("/a/b/shot.PNG")).toBe("image/png");
-    expect(guessMime("clip.mov")).toBe("video/quicktime");
-    expect(guessMime("notes.txt")).toBe("application/octet-stream");
-  });
-
-  it("returns null for a URL whose type cannot be read, rather than guessing", () => {
-    expect(guessMimeFromUrl("https://cdn.example/a.jpg?w=100")).toBe("image/jpeg");
-    expect(guessMimeFromUrl("https://cdn.example/asset/12345")).toBeNull();
-  });
-});
+import { uploadMedia } from "./media.js";
 
 describe("uploadMedia", () => {
   it("reserves the asset then uploads the bytes with the right content type", async () => {
@@ -85,5 +72,62 @@ describe("uploadMedia", () => {
   it("reports an unreadable file as a validation error, not a crash", async () => {
     const api = { post: vi.fn(), putRaw: vi.fn() } as unknown as ApiClient;
     await expect(uploadMedia(api, "/definitely/not/here.png")).rejects.toThrow(/cannot read/);
+  });
+
+  it("rejects empty files and directories before calling the API", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "faden-media-"));
+    const empty = join(dir, "empty.png");
+    await writeFile(empty, Buffer.alloc(0));
+    const api = { post: vi.fn(), putRaw: vi.fn() } as unknown as ApiClient;
+
+    await expect(uploadMedia(api, empty)).rejects.toThrow(/empty/);
+    await expect(uploadMedia(api, dir)).rejects.toThrow(/not a regular file/);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("preserves ascending partNumber order in multipart complete when parts finish out of order", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "faden-media-"));
+    const file = join(dir, "big.mp4");
+    await writeFile(file, Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+
+    const post = vi.fn(async (path: string) => {
+      if (path === "/v1/media") return { mediaId: "m/1", publicUrl: "u", multipart: true };
+      if (path === "/v1/media/m%2F1/multipart") return { partSizeBytes: 4, partCount: 3 };
+      return {};
+    });
+    const putRaw = vi.fn(async (path: string) => {
+      const partNumber = Number(path.split("/").pop());
+      // Part 1 finishes last, part 3 finishes first.
+      await new Promise((r) => setTimeout(r, (4 - partNumber) * 10));
+      return { partNumber, etag: `e${partNumber}` };
+    });
+
+    await uploadMedia({ post, putRaw } as unknown as ApiClient, file);
+    expect(post).toHaveBeenLastCalledWith("/v1/media/m%2F1/multipart/complete", {
+      parts: [
+        { partNumber: 1, etag: "e1" },
+        { partNumber: 2, etag: "e2" },
+        { partNumber: 3, etag: "e3" },
+      ],
+    });
+  });
+
+  it("surfaces a failed part upload immediately without calling multipart/complete", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "faden-media-"));
+    const file = join(dir, "fail.mp4");
+    await writeFile(file, Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+
+    const post = vi.fn(async (path: string) => {
+      if (path === "/v1/media") return { mediaId: "m1", publicUrl: "u", multipart: true };
+      if (path === "/v1/media/m1/multipart") return { partSizeBytes: 4, partCount: 3 };
+      return {};
+    });
+    const putRaw = vi.fn(async (path: string) => {
+      if (path.endsWith("/parts/1")) throw new Error("part 1 network reset");
+      return { partNumber: Number(path.split("/").pop()), etag: "ok" };
+    });
+
+    await expect(uploadMedia({ post, putRaw } as unknown as ApiClient, file)).rejects.toThrow("part 1 network reset");
+    expect(post).not.toHaveBeenCalledWith("/v1/media/m1/multipart/complete", expect.anything());
   });
 });

@@ -4,7 +4,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "description": "Unified social-media publishing for agents and developers: one command/MCP tool posts across X, LinkedIn, Facebook, Instagram, Threads and more.",
+  "description": "Unified social-media publishing for agents and developers: one command/MCP tool posts across X, LinkedIn, Facebook, Instagram, Threads, Bluesky, TikTok, YouTube, Pinterest and Google Business.",
   "type": "module",
   "bin": {
     "faden": "./dist/index.js"
@@ -40,6 +40,11 @@
     "instagram",
     "facebook",
     "threads",
+    "bluesky",
+    "tiktok",
+    "youtube",
+    "pinterest",
+    "google-business",
     "cross-posting"
   ],
   "dependencies": {
@@ -49,8 +54,8 @@
   },
   "devDependencies": {
     "@fadenhq/shared": "*",
-    "@types/node": "^26.6.6",
-    "tsup": "^8.5.0",
+    "@types/node": "^26.6.11",
+    "tsup": "^9.0.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

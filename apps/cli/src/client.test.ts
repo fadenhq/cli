@@ -116,6 +116,17 @@ describe("headers", () => {
     expect(headers["idempotency-key"]).toBe("ship-42");
     expect(headers["content-type"]).toBe("application/json");
   });
+
+  it("supports patch, put, delete, and 204 empty bodies (#212)", async () => {
+    const spy = mockFetch(() => new Response(null, { status: 204 }));
+    const client = new ApiClient(config);
+
+    expect(await client.patch("/v1/accounts/a1", { handle: "main" })).toEqual({});
+    expect(await client.put("/v1/queue", { timezone: "UTC", slots: [] })).toEqual({});
+    expect(await client.delete("/v1/keys/k1")).toEqual({});
+
+    expect(spy.mock.calls.map((c) => (c[1] as { method: string }).method)).toEqual(["PATCH", "PUT", "DELETE"]);
+  });
 });
 
 describe("resolveTimeoutMs", () => {

@@ -31,8 +31,10 @@ let requests: Recorded[] = [];
 let routes: Record<string, Reply> = {};
 
 beforeAll(async () => {
-  // Test the artifact users install, not the sources.
-  execFileSync("npm", ["run", "build"], { cwd: CLI_DIR, stdio: "ignore" });
+  // Test the artifact users install, not the sources. CI pre-builds once and sets FADEN_CLI_SKIP_BUILD=1.
+  if (!process.env.FADEN_CLI_SKIP_BUILD) {
+    execFileSync("npm", ["run", "build"], { cwd: CLI_DIR, stdio: "ignore" });
+  }
 
   server = createServer((req, res) => {
     let body = "";

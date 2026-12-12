@@ -5,15 +5,21 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  bulkRowSchema,
+  completeMultipartSchema,
   createPostSchema,
   createWebhookSchema,
+  isLoopbackHttpUrl,
   isoDateTimeSchema,
   listPostsQuerySchema,
   registerMediaSchema,
+  setQueueSchema,
+  ssoConnectionSchema,
+  updatePostSchema,
   updateWebhookSchema,
   webhookUrlSchema,
 } from "./schemas.js";
-import { ACCEPTED_MEDIA_TYPES, isAcceptedMediaType } from "./platforms.js";
+import { ACCEPTED_MEDIA_TYPES, PLATFORMS, isAcceptedMediaType } from "./platforms.js";
 
 describe("isoDateTimeSchema", () => {
   it.each([
@@ -102,5 +108,86 @@ describe("webhookUrlSchema (#152)", () => {
     expect(createWebhookSchema.safeParse({ url: "http://hooks.example.com" }).success).toBe(false);
     expect(updateWebhookSchema.safeParse({ url: "http://hooks.example.com" }).success).toBe(false);
     expect(updateWebhookSchema.safeParse({ status: "active" }).success).toBe(true);
+  });
+});
+
+describe("additional schema contracts (#212)", () => {
+  it("timezone validation accepts IANA zones and rejects invalid strings", () => {
+    expect(createPostSchema.safeParse({ platforms: ["x"], timezone: "America/New_York" }).success).toBe(true);
+    expect(createPostSchema.safeParse({ platforms: ["x"], timezone: "UTC" }).success).toBe(true);
+    expect(createPostSchema.safeParse({ platforms: ["x"], timezone: "Mars/Olympus_Mons" }).success).toBe(false);
+    expect(createPostSchema.safeParse({ platforms: ["x"], timezone: "" }).success).toBe(false);
+  });
+
+  it("isLoopbackHttpUrl identifies loopback http only", () => {
+    expect(isLoopbackHttpUrl("http://localhost:3000/hook")).toBe(true);
+    expect(isLoopbackHttpUrl("http://127.0.0.1/hook")).toBe(true);
+    expect(isLoopbackHttpUrl("http://[::1]:8080/hook")).toBe(true);
+    expect(isLoopbackHttpUrl("https://localhost/hook")).toBe(false);
+    expect(isLoopbackHttpUrl("http://example.com/hook")).toBe(false);
+    expect(isLoopbackHttpUrl("not a url")).toBe(false);
+  });
+
+  it("updatePostSchema rejects empty body and accepts any single field", () => {
+    expect(updatePostSchema.safeParse({}).success).toBe(false);
+    expect(updatePostSchema.safeParse({ content: "updated" }).success).toBe(true);
+  });
+
+  it("createPostSchema and bulkRowSchema enforce useQueue mutual exclusions", () => {
+    for (const schema of [createPostSchema, bulkRowSchema]) {
+      expect(schema.safeParse({ platforms: ["x"], useQueue: true }).success).toBe(true);
+      expect(
+        schema.safeParse({ platforms: ["x"], useQueue: true, scheduledFor: "2026-07-01T09:00Z" }).success,
+      ).toBe(false);
+      expect(schema.safeParse({ platforms: ["x"], useQueue: true, draft: true }).success).toBe(false);
+    }
+  });
+
+  it("platformConfigurations enforces strict per-platform schemas for all 10 platforms", () => {
+    for (const platform of PLATFORMS) {
+      const ok = createPostSchema.safeParse({
+        platforms: [platform],
+        platformConfigurations: { [platform]: { content: "custom" } },
+      });
+      expect(ok.success).toBe(true);
+
+      const bad = createPostSchema.safeParse({
+        platforms: [platform],
+        platformConfigurations: { [platform]: { unknownField: 123 } },
+      });
+      expect(bad.success).toBe(false);
+    }
+  });
+
+  it("validates setQueueSchema, ssoConnectionSchema, completeMultipartSchema, and listPostsQuerySchema", () => {
+    expect(
+      setQueueSchema.safeParse({ timezone: "UTC", slots: [{ weekday: 1, time: "09:00" }] }).success,
+    ).toBe(true);
+    expect(
+      setQueueSchema.safeParse({ timezone: "UTC", slots: [{ weekday: 7, time: "09:00" }] }).success,
+    ).toBe(false);
+
+    expect(
+      ssoConnectionSchema.safeParse({
+        emailDomain: "acme.com",
+        issuer: "https://idp.acme.com",
+        clientId: "cid",
+        clientSecret: "csec",
+      }).success,
+    ).toBe(true);
+    expect(
+      ssoConnectionSchema.safeParse({
+        emailDomain: "bad",
+        issuer: "http://insecure.test",
+        clientId: "cid",
+        clientSecret: "csec",
+      }).success,
+    ).toBe(false);
+
+    expect(completeMultipartSchema.safeParse({ parts: [{ partNumber: 1, etag: "e1" }] }).success).toBe(true);
+    expect(completeMultipartSchema.safeParse({ parts: [] }).success).toBe(false);
+
+    expect(listPostsQuerySchema.safeParse({ limit: "25", status: "draft" }).success).toBe(true);
+    expect(listPostsQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
   });
 });

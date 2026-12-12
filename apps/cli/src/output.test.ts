@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CliError } from "./exit.js";
-import { configureOutput, emit, hint, outputFormat } from "./output.js";
+import { configureOutput, emit, formatTable, hint, outputFormat } from "./output.js";
 
 /** The output contract agents rely on: JSON unless a human asked otherwise, hints only on stderr. */
 
@@ -75,5 +75,16 @@ describe("hint", () => {
     configureOutput({ output: "json" });
     hint("faden posts list");
     expect(stderr).toEqual([]);
+  });
+});
+
+describe("formatTable", () => {
+  it("pads short rows without throwing when a row has fewer cells than the header", () => {
+    const out = formatTable(["platform", "maxChars", "video"], [["x"], ["linkedin", "3000", "no"]]);
+    expect(out.split("\n")).toEqual([
+      "platform  maxChars  video",
+      "x",
+      "linkedin  3000      no",
+    ]);
   });
 });

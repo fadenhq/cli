@@ -31,7 +31,9 @@ export function uniqueHandle(base: string, taken: ReadonlySet<string>, fallback 
   const root = base || fallback;
   if (!taken.has(root)) return root;
   for (let n = 2; ; n++) {
-    const candidate = `${root.slice(0, HANDLE_MAX_LENGTH - String(n).length - 1)}-${n}`;
+    const budget = HANDLE_MAX_LENGTH - String(n).length - 1;
+    const prefix = root.slice(0, budget).replace(/-+$/g, "") || fallback.slice(0, budget).replace(/-+$/g, "");
+    const candidate = `${prefix}-${n}`;
     if (!taken.has(candidate)) return candidate;
   }
 }

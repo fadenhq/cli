@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPreflight, preflight } from "./preflight.js";
+import { buildDestinationConfig, formatPreflight, listPlatformConstraints, preflight } from "./preflight.js";
 
 describe("preflight", () => {
   it("passes content that fits every requested platform", () => {
@@ -52,5 +52,33 @@ describe("preflight", () => {
     expect(text).toContain("FAIL");
     expect(text).toContain("300/280");
     expect(text).toContain("content_too_long");
+  });
+
+  it("validates per-platform content and mediaUrls overrides instead of base values", () => {
+    const result = preflight(["x", "linkedin"], "a".repeat(500), [], {
+      x: { content: "Short X version" },
+    });
+    expect(result.ok).toBe(true);
+    expect(result.issues).toEqual([]);
+    expect(result.perPlatform).toEqual([
+      { platform: "x", contentLength: 15, maxContentLength: 280, ok: true },
+      { platform: "linkedin", contentLength: 500, maxContentLength: 3000, ok: true },
+    ]);
+
+    const igWithOverrideMedia = preflight(["instagram"], "caption", ["https://cdn.example/no-ext"], {
+      instagram: { mediaUrls: ["https://cdn.example/photo.jpg"] },
+    });
+    expect(igWithOverrideMedia.ok).toBe(true);
+    expect(igWithOverrideMedia.mediaNotCheckedLocally).toEqual([]);
+  });
+
+  it("exposes shared constraint listing and destination config builders", () => {
+    expect(listPlatformConstraints("x")).toHaveLength(1);
+    expect(listPlatformConstraints().length).toBeGreaterThan(1);
+    expect(buildDestinationConfig({})).toBeUndefined();
+    expect(buildDestinationConfig({ boardId: "b_1", locationId: "loc_1" })).toEqual({
+      pinterest: { boardId: "b_1" },
+      google_business: { locationId: "loc_1" },
+    });
   });
 });
